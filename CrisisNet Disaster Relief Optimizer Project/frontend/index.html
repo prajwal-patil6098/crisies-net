@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CrisisNet — Live Operations Dashboard</title>
+
+  <!-- Leaflet Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+
+  <link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+
+<!-- ╔══════════════════════════════════════════════════════════════╗
+     ║  MASTHEAD                                                    ║
+     ╚══════════════════════════════════════════════════════════════╝ -->
+<header class="masthead">
+  <div class="masthead__left">
+    <span class="masthead__hex">⬡</span>
+    <div>
+      <div class="masthead__title">CRISISNET <span class="masthead__ver">v3</span></div>
+      <div class="masthead__sub">Live Disaster Relief Operations Platform</div>
+    </div>
+  </div>
+
+  <div class="masthead__center">
+    <div class="kpi" id="kpiVehicles">
+      <span class="kpi__val" id="kpiVehicleVal">—</span>
+      <span class="kpi__label">Vehicles Active</span>
+    </div>
+    <div class="kpi-divider"></div>
+    <div class="kpi" id="kpiRoutes">
+      <span class="kpi__val" id="kpiRouteVal">—</span>
+      <span class="kpi__label">Routes Clear</span>
+    </div>
+    <div class="kpi-divider"></div>
+    <div class="kpi">
+      <span class="kpi__val" id="kpiMissions">—</span>
+      <span class="kpi__label">Missions Run</span>
+    </div>
+  </div>
+
+  <div class="masthead__right">
+    <span class="status-dot" id="statusDot"></span>
+    <span class="status-label" id="statusLabel">Connecting…</span>
+    <span class="masthead__time" id="clock"></span>
+  </div>
+</header>
+
+<!-- ╔══════════════════════════════════════════════════════════════╗
+     ║  MAIN BODY — sidebar | map | right panel                    ║
+     ╚══════════════════════════════════════════════════════════════╝ -->
+<div class="app-body">
+
+  <!-- ── LEFT SIDEBAR ───────────────────────────────────────────── -->
+  <aside class="sidebar" id="sidebar">
+
+    <!-- Network Config -->
+    <section class="sbar-section">
+      <div class="sbar-section__hd">
+        <span>🛣</span>
+        <div>
+          <div class="sbar-section__title">Network Config</div>
+          <div class="sbar-section__sub">Road conditions affect Dijkstra weights</div>
+        </div>
+      </div>
+
+      <div class="condition-legend">
+        <span class="cl cl--clear">CLEAR ×1.0</span>
+        <span class="cl cl--rain">RAIN ×1.5</span>
+        <span class="cl cl--flood">FLOOD ×2.5</span>
+        <span class="cl cl--dmg">DMG ∞</span>
+      </div>
+
+      <ul class="route-list" id="routeList">
+        <li class="route-skeleton">Loading routes…</li>
+      </ul>
+    </section>
+
+    <!-- Mission Planning -->
+    <section class="sbar-section">
+      <div class="sbar-section__hd">
+        <span>🎯</span>
+        <div>
+          <div class="sbar-section__title">Mission Planning</div>
+          <div class="sbar-section__sub">Click map cities or use dropdowns</div>
+        </div>
+      </div>
+
+      <div class="mission-form">
+        <div class="field-row">
+          <label class="flabel">Truck Capacity <span class="funit">(kg)</span></label>
+          <input type="number" id="truckCapacity" class="finput" value="50" min="1" max="500"/>
+        </div>
+
+        <div class="field-row">
+          <label class="flabel">Staging Base</label>
+          <select id="startCity" class="fselect">
+            <option value="">— Select —</option>
+          </select>
+        </div>
+
+        <div class="field-row">
+          <label class="flabel">Disaster Zone</label>
+          <select id="endCity" class="fselect">
+            <option value="">— Select —</option>
+          </select>
+        </div>
+
+        <button class="btn-launch" id="optimizeBtn" type="button">
+          <span>⚡</span> LAUNCH OPTIMISATION
+        </button>
+        <p class="form-err" id="formError"></p>
+      </div>
+    </section>
+
+    <!-- Supply Catalogue -->
+    <section class="sbar-section sbar-section--supplies">
+      <div class="sbar-section__hd">
+        <span>📦</span>
+        <div>
+          <div class="sbar-section__title">Supply Catalogue</div>
+          <div class="sbar-section__sub">🔥 = Perishable · gets priority boost</div>
+        </div>
+      </div>
+      <div class="supply-list" id="supplyList">
+        <div class="supply-skeleton">Loading…</div>
+      </div>
+    </section>
+
+  </aside>
+
+  <!-- ── MAP CONTAINER ──────────────────────────────────────────── -->
+  <div class="map-wrap">
+    <div id="map"></div>
+
+    <!-- Map overlay: legend -->
+    <div class="map-legend">
+      <div class="map-legend__title">ROAD CONDITIONS</div>
+      <div class="map-legend__row"><span class="ml-dot" style="background:#2ecc71"></span>Clear</div>
+      <div class="map-legend__row"><span class="ml-dot" style="background:#f1c40f"></span>Heavy Rain</div>
+      <div class="map-legend__row"><span class="ml-dot" style="background:#e67e22"></span>Flooded</div>
+      <div class="map-legend__row"><span class="ml-dot" style="background:#e84040"></span>Damaged</div>
+      <div class="map-legend__row"><span class="ml-dot" style="background:#f5a623;width:18px;height:4px;border-radius:2px;"></span>Opt. Path</div>
+    </div>
+
+    <!-- Loading overlay -->
+    <div class="map-computing" id="mapComputing">
+      <div class="map-computing__spinner"></div>
+      <div class="map-computing__text">Running algorithms…</div>
+    </div>
+  </div>
+
+  <!-- ── RIGHT PANEL ────────────────────────────────────────────── -->
+  <aside class="right-panel">
+
+    <!-- Tab bar -->
+    <div class="tab-bar">
+      <button class="tab-btn tab-btn--active" data-tab="chat" id="tabBtnChat">
+        🤖 AI Chat
+      </button>
+      <button class="tab-btn" data-tab="results" id="tabBtnResults">
+        📊 Results
+      </button>
+    </div>
+
+    <!-- ── CHAT TAB ── -->
+    <div class="tab-pane tab-pane--active" id="tabChat">
+
+      <div class="chat-messages" id="chatMessages">
+        <div class="chat-msg chat-msg--bot">
+          <div class="chat-msg__avatar">🤖</div>
+          <div class="chat-msg__bubble">
+            <strong>CrisisNet AI</strong> ready.<br/>
+            Ask me about evacuation, medical emergencies, supply logistics,
+            road conditions, or vehicle dispatch. Type a message or use a quick action below.
+          </div>
+        </div>
+      </div>
+
+      <div class="chat-quick">
+        <button class="qbtn" data-msg="What is the evacuation protocol?">🚨 Evacuate</button>
+        <button class="qbtn" data-msg="Medical emergency guidance">💊 Medical</button>
+        <button class="qbtn" data-msg="Supply status and priorities">📦 Supplies</button>
+        <button class="qbtn" data-msg="Flood response procedures">🌊 Flood</button>
+        <button class="qbtn" data-msg="Emergency contact numbers">📞 Contacts</button>
+      </div>
+
+      <div class="chat-input-row">
+        <input type="text" id="chatInput" class="chat-input"
+               placeholder="Type emergency question…" autocomplete="off"/>
+        <button class="chat-send" id="chatSend" type="button">➤</button>
+      </div>
+      <div class="chat-mode" id="chatMode"></div>
+    </div>
+
+    <!-- ── RESULTS TAB ── -->
+    <div class="tab-pane" id="tabResults">
+
+      <!-- Placeholder -->
+      <div class="results-ph" id="resultsPh">
+        <div class="results-ph__icon">⬡</div>
+        <p>No mission run yet.<br/>Configure parameters and launch optimisation.</p>
+      </div>
+
+      <!-- Results content -->
+      <div class="results-body hidden" id="resultsBody">
+
+        <!-- Mission badge -->
+        <div class="mission-badge">
+          <span class="mission-badge__label">MISSION</span>
+          <span class="mission-badge__id" id="missionId">—</span>
+        </div>
+
+        <!-- Route -->
+        <div class="res-block">
+          <div class="res-block__hd">🗺 Optimal Route</div>
+          <div class="route-path" id="routePathDisplay"></div>
+          <div class="route-stats">
+            <div class="rstat">
+              <div class="rstat__label">Effective Cost</div>
+              <div class="rstat__val" id="totalDistance">—</div>
+            </div>
+            <div class="rstat">
+              <div class="rstat__label">Stops</div>
+              <div class="rstat__val" id="routeStops">—</div>
+            </div>
+          </div>
+          <div class="no-route-warn hidden" id="noRouteWarn">
+            ⚠ No passable route — all paths blocked or damaged.
+          </div>
+        </div>
+
+        <!-- Dispatch vehicle -->
+        <div class="dispatch-bar" id="dispatchBar">
+          <span class="dispatch-bar__label">Assign vehicle to this mission:</span>
+          <div class="dispatch-btns" id="dispatchBtns"></div>
+        </div>
+
+        <!-- Capacity bar -->
+        <div class="res-block">
+          <div class="res-block__hd">📦 Supply Load</div>
+          <div class="cap-bar-wrap">
+            <div class="cap-bar-labels">
+              <span>Weight Used</span><span id="capLabel">0 / 0 kg</span>
+            </div>
+            <div class="cap-bar-track">
+              <div class="cap-bar-fill" id="capBarFill"></div>
+            </div>
+          </div>
+
+          <table class="sup-table">
+            <thead>
+              <tr><th>#</th><th>Item</th><th>Wt</th><th>Pri</th><th>Left</th></tr>
+            </thead>
+            <tbody id="supTableBody"></tbody>
+            <tfoot>
+              <tr class="sup-table__total">
+                <td colspan="2">TOTAL</td>
+                <td id="totWt">—</td>
+                <td id="totPri">—</td>
+                <td>—</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <!-- Score cards -->
+        <div class="score-grid">
+          <div class="score-card score-card--blue">
+            <div class="sc-label">Weight Used</div>
+            <div class="sc-val" id="scWt">—</div>
+            <div class="sc-sub">of <span id="scCap">—</span> kg</div>
+          </div>
+          <div class="score-card score-card--green">
+            <div class="sc-label">Survival Score</div>
+            <div class="sc-val" id="scPri">—</div>
+            <div class="sc-sub">max achievable</div>
+          </div>
+          <div class="score-card score-card--orange">
+            <div class="sc-label">Items Loaded</div>
+            <div class="sc-val" id="scItems">—</div>
+            <div class="sc-sub">stock decremented</div>
+          </div>
+        </div>
+
+      </div><!-- /results-body -->
+    </div><!-- /tabResults -->
+
+  </aside><!-- /right-panel -->
+</div><!-- /app-body -->
+
+<!-- ╔══════════════════════════════════════════════════════════════╗
+     ║  VEHICLE TRACKING STRIP                                      ║
+     ╚══════════════════════════════════════════════════════════════╝ -->
+<div class="vehicle-strip">
+  <div class="vehicle-strip__label">🚛 FLEET TRACKER</div>
+  <div class="vehicle-strip__cards" id="vehicleStrip">
+    <div class="vcard-skeleton">Loading vehicles…</div>
+  </div>
+  <div class="vehicle-strip__refresh">
+    <button class="btn-refresh" id="refreshVehicles" title="Refresh vehicle positions">↻ Refresh</button>
+  </div>
+</div>
+
+<script src="app.js" defer></script>
+</body>
+</html>
